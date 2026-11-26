@@ -1,0 +1,22 @@
+package pe.edu.colegio.intranet.matricula;
+
+import java.util.List;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface MatriculaRepository extends JpaRepository<Matricula, Long> {
+
+    boolean existsByAlumno_IdAndAula_AnioLectivo_IdAndEstado(Long alumnoId, Long anioLectivoId, EstadoMatricula estado);
+
+    long countByAula_IdAndEstado(Long aulaId, EstadoMatricula estado);
+
+    @Query("""
+            select m from Matricula m
+            where (:anio is null or m.aula.anioLectivo.anio = :anio)
+              and (:grado is null or m.aula.grado.nivel = :grado)
+            order by m.aula.grado.nivel, m.aula.seccion, m.alumno.apellidos, m.alumno.nombres
+            """)
+    List<Matricula> filtrar(@Param("anio") Integer anio, @Param("grado") Integer grado);
+}
