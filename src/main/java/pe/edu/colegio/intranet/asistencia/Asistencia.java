@@ -34,4 +34,11 @@ public class Asistencia {
 
     @Column(length = 200)
     private String observacion;
+
+    @Column(name = "motivo_justificacion", length = 500)
+    private String motivoJustificacion;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "estado_justificacion", length = 15)
+    private EstadoJustificacion estadoJustificacion;
 }

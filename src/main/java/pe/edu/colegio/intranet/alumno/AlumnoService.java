@@ -122,7 +122,11 @@ public class AlumnoService {
         if (personal) {
             return;
         }
-        if (!alumnoApoderadoRepository.existsByAlumno_IdAndApoderado_Usuario_Correo(alumnoId, auth.getName())) {
+        verificarVinculoApoderado(alumnoId, auth.getName());
+    }
+
+    public void verificarVinculoApoderado(Long alumnoId, String correo) {
+        if (!alumnoApoderadoRepository.existsByAlumno_IdAndApoderado_Usuario_Correo(alumnoId, correo)) {
             throw new AccessDeniedException("No tiene vínculo con este alumno");
         }
     }

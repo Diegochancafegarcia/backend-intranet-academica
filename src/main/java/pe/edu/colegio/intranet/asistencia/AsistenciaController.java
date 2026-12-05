@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.*;
 import pe.edu.colegio.intranet.alumno.AlumnoService;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaRequest;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaResponse;
+import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.JustificacionRequest;
+import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.RevisionJustificacionRequest;
 import pe.edu.colegio.intranet.security.Acceso;
 
 @RestController
@@ -36,6 +38,20 @@ public class AsistenciaController {
         return ResponseEntity.status(HttpStatus.CREATED).body(asistenciaService.registrar(request, auth));
     }
 
+    @PostMapping("/{id}/justificacion")
+    @PreAuthorize(Acceso.APODERADO)
+    public AsistenciaResponse solicitarJustificacion(@PathVariable Long id,
+            @Valid @RequestBody JustificacionRequest request, Authentication auth) {
+        return asistenciaService.solicitarJustificacion(id, request.motivo(), auth);
+    }
+
+    @PatchMapping("/{id}/justificacion")
+    @PreAuthorize(Acceso.PERSONAL)
+    public AsistenciaResponse revisarJustificacion(@PathVariable Long id,
+            @Valid @RequestBody RevisionJustificacionRequest request, Authentication auth) {
+        return asistenciaService.revisarJustificacion(id, request.aceptada(), auth);
+    }
+
     /** Ejemplo: GET /api/v1/asistencias?fecha=2026-04-06&aulaId=1 */
     @GetMapping
     @PreAuthorize(Acceso.PERSONAL)
@@ -48,8 +64,8 @@ public class AsistenciaController {
     /** Historial de asistencia de una matrícula: GET /api/v1/asistencias/matricula/1 */
     @GetMapping("/matricula/{matriculaId}")
     @PreAuthorize(Acceso.TODOS)
-    public List<AsistenciaResponse> listarPorMatricula(@PathVariable Long matriculaId) {
-        return asistenciaService.listarPorMatricula(matriculaId);
+    public List<AsistenciaResponse> listarPorMatricula(@PathVariable Long matriculaId, Authentication auth) {
+        return asistenciaService.listarPorMatricula(matriculaId, auth);
     }
 
     /** Historial de asistencia de un estudiante (validando vínculo si es apoderado): GET /api/v1/asistencias/alumno/1 */

@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import pe.edu.colegio.intranet.academico.AsignacionDocenteRepository;
+import pe.edu.colegio.intranet.alumno.AlumnoService;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaRequest;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaResponse;
 import pe.edu.colegio.intranet.docente.Docente;
@@ -17,6 +18,7 @@ import pe.edu.colegio.intranet.matricula.EstadoMatricula;
 import pe.edu.colegio.intranet.matricula.Matricula;
 import pe.edu.colegio.intranet.matricula.MatriculaService;
 import pe.edu.colegio.intranet.shared.exception.BusinessException;
+import pe.edu.colegio.intranet.shared.exception.ResourceNotFoundException;
 
 @Service
 @Transactional(readOnly = true)
@@ -24,13 +26,16 @@ public class AsistenciaService {
 
     private final AsistenciaRepository asistenciaRepository;
     private final MatriculaService matriculaService;
+    private final AlumnoService alumnoService;
     private final DocenteRepository docenteRepository;
     private final AsignacionDocenteRepository asignacionRepository;
 
     public AsistenciaService(AsistenciaRepository asistenciaRepository, MatriculaService matriculaService,
-                             DocenteRepository docenteRepository, AsignacionDocenteRepository asignacionRepository) {
+                             DocenteRepository docenteRepository, AsignacionDocenteRepository asignacionRepository,
+                             AlumnoService alumnoService) {
         this.asistenciaRepository = asistenciaRepository;
         this.matriculaService = matriculaService;
+        this.alumnoService = alumnoService;
         this.docenteRepository = docenteRepository;
         this.asignacionRepository = asignacionRepository;
     }
@@ -44,6 +49,57 @@ public class AsistenciaService {
             throw new BusinessException("La matrícula no está activa");
         }
 
+        verificarAula(matricula, auth);
+
+        if (r.fecha().isAfter(LocalDate.now())) {
+            throw new BusinessException("No se puede registrar asistencia de una fecha futura");
+        }
+
+        Asistencia a = asistenciaRepository.findByMatricula_IdAndFecha(matricula.getId(), r.fecha())
+                .orElseGet(Asistencia::new);
+        if (a.getEstadoJustificacion() == EstadoJustificacion.PENDIENTE && a.getEstado() != r.estado()) {
+            throw new BusinessException("Revise la justificación pendiente antes de cambiar el estado de la falta",
+                    HttpStatus.CONFLICT);
+        }
+        a.setMatricula(matricula);
+        a.setFecha(r.fecha());
+        a.setEstado(r.estado());
+        a.setObservacion(r.observacion());
+        return toResponse(asistenciaRepository.save(a));
+    }
+
+    @Transactional
+    public AsistenciaResponse solicitarJustificacion(Long id, String motivo, Authentication auth) {
+        Asistencia asistencia = buscarParaActualizar(id);
+        alumnoService.verificarVinculoApoderado(asistencia.getMatricula().getAlumno().getId(), auth.getName());
+        if (asistencia.getEstado() != EstadoAsistencia.FALTA || asistencia.getEstadoJustificacion() != null) {
+            throw new BusinessException("Esta falta ya tiene una solicitud o no admite justificación", HttpStatus.CONFLICT);
+        }
+        asistencia.setMotivoJustificacion(motivo.strip());
+        asistencia.setEstadoJustificacion(EstadoJustificacion.PENDIENTE);
+        return toResponse(asistencia);
+    }
+
+    @Transactional
+    public AsistenciaResponse revisarJustificacion(Long id, boolean aceptada, Authentication auth) {
+        Asistencia asistencia = buscarParaActualizar(id);
+        verificarAula(asistencia.getMatricula(), auth);
+        if (asistencia.getEstadoJustificacion() != EstadoJustificacion.PENDIENTE) {
+            throw new BusinessException("La justificación ya fue revisada o no existe", HttpStatus.CONFLICT);
+        }
+        asistencia.setEstadoJustificacion(aceptada ? EstadoJustificacion.ACEPTADA : EstadoJustificacion.RECHAZADA);
+        if (aceptada) {
+            asistencia.setEstado(EstadoAsistencia.JUSTIFICADA);
+        }
+        return toResponse(asistencia);
+    }
+
+    private Asistencia buscarParaActualizar(Long id) {
+        return asistenciaRepository.buscarParaActualizar(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Asistencia", id));
+    }
+
+    private void verificarAula(Matricula matricula, Authentication auth) {
         boolean esAdminODirector = auth.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN") || a.getAuthority().equals("ROLE_DIRECTOR"));
 
@@ -54,25 +110,14 @@ public class AsistenciaService {
                 throw new BusinessException("No tiene cursos asignados en el aula de este alumno", HttpStatus.FORBIDDEN);
             }
         }
-
-        if (r.fecha().isAfter(LocalDate.now())) {
-            throw new BusinessException("No se puede registrar asistencia de una fecha futura");
-        }
-
-        Asistencia a = asistenciaRepository.findByMatricula_IdAndFecha(matricula.getId(), r.fecha())
-                .orElseGet(Asistencia::new);
-        a.setMatricula(matricula);
-        a.setFecha(r.fecha());
-        a.setEstado(r.estado());
-        a.setObservacion(r.observacion());
-        return toResponse(asistenciaRepository.save(a));
     }
 
     public List<AsistenciaResponse> listar(LocalDate fecha, Long aulaId) {
         return asistenciaRepository.buscarPorFechaYAula(fecha, aulaId).stream().map(this::toResponse).toList();
     }
 
-    public List<AsistenciaResponse> listarPorMatricula(Long matriculaId) {
+    public List<AsistenciaResponse> listarPorMatricula(Long matriculaId, Authentication auth) {
+        alumnoService.verificarAcceso(matriculaService.buscar(matriculaId).getAlumno().getId(), auth);
         return asistenciaRepository.findByMatricula_IdOrderByFechaDesc(matriculaId).stream().map(this::toResponse).toList();
     }
 
@@ -84,6 +129,7 @@ public class AsistenciaService {
         Matricula m = a.getMatricula();
         return new AsistenciaResponse(a.getId(), m.getId(), m.getAlumno().getCodigoAlumno(),
                 m.getAlumno().getNombres() + " " + m.getAlumno().getApellidos(),
-                a.getFecha(), a.getEstado(), a.getObservacion());
+                a.getFecha(), a.getEstado(), a.getObservacion(),
+                a.getMotivoJustificacion(), a.getEstadoJustificacion());
     }
 }

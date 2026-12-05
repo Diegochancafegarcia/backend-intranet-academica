@@ -193,6 +193,8 @@ CREATE TABLE asistencias (
   fecha         DATE         NOT NULL,
   estado        VARCHAR(15)  NOT NULL,
   observacion   VARCHAR(200) NULL,
+  motivo_justificacion VARCHAR(500) NULL,
+  estado_justificacion VARCHAR(15) NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uk_asistencia (matricula_id, fecha),
   KEY idx_asistencias_fecha (fecha),
