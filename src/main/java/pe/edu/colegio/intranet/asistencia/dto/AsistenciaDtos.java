@@ -21,6 +21,11 @@ public final class AsistenciaDtos {
             @Size(max = 200) String observacion) {
     }
 
+    public record AsistenciaUpdateRequest(
+            @NotNull EstadoAsistencia estado,
+            @Size(max = 200) String observacion) {
+    }
+
     public record JustificacionRequest(@NotBlank @Size(max = 500) String motivo) {
     }
 

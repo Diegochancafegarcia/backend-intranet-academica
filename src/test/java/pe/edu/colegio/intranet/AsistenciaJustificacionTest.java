@@ -18,6 +18,7 @@ import pe.edu.colegio.intranet.asistencia.AsistenciaRepository;
 import pe.edu.colegio.intranet.asistencia.AsistenciaService;
 import pe.edu.colegio.intranet.asistencia.EstadoAsistencia;
 import pe.edu.colegio.intranet.asistencia.EstadoJustificacion;
+import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaUpdateRequest;
 import pe.edu.colegio.intranet.docente.DocenteRepository;
 import pe.edu.colegio.intranet.matricula.Matricula;
 import pe.edu.colegio.intranet.matricula.MatriculaService;
@@ -72,6 +73,26 @@ class AsistenciaJustificacionTest {
 
         assertThrows(AccessDeniedException.class, () -> servicio.solicitarJustificacion(20L, "Motivo", apoderado));
         assertNull(falta.getEstadoJustificacion());
+    }
+
+    @Test
+    void corrigeEstadoYObservacionDelRegistroExistente() {
+        var respuesta = servicio.corregir(20L, new AsistenciaUpdateRequest(EstadoAsistencia.TARDANZA, "Llegó tarde"),
+                cuenta("ROLE_ADMIN"));
+        assertEquals(EstadoAsistencia.TARDANZA, respuesta.estado());
+        assertEquals("Llegó tarde", respuesta.observacion());
+    }
+
+    @Test
+    void protegeElEstadoDeUnaFaltaConJustificacionPendiente() {
+        var admin = cuenta("ROLE_ADMIN");
+        servicio.solicitarJustificacion(20L, "Motivo de prueba", cuenta("ROLE_APODERADO"));
+
+        assertThrows(BusinessException.class, () ->
+                servicio.corregir(20L, new AsistenciaUpdateRequest(EstadoAsistencia.ASISTIO, ""), admin));
+        var respuesta = servicio.corregir(20L, new AsistenciaUpdateRequest(EstadoAsistencia.FALTA, "En revisión"), admin);
+        assertEquals(EstadoJustificacion.PENDIENTE, respuesta.estadoJustificacion());
+        assertEquals("Motivo de prueba", respuesta.motivoJustificacion());
     }
 
     private UsernamePasswordAuthenticationToken cuenta(String rol) {

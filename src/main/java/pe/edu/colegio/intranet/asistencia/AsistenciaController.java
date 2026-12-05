@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import pe.edu.colegio.intranet.alumno.AlumnoService;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaRequest;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaResponse;
+import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaUpdateRequest;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.JustificacionRequest;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.RevisionJustificacionRequest;
 import pe.edu.colegio.intranet.security.Acceso;
@@ -36,6 +37,13 @@ public class AsistenciaController {
     public ResponseEntity<AsistenciaResponse> registrar(@Valid @RequestBody AsistenciaRequest request,
                                                         Authentication auth) {
         return ResponseEntity.status(HttpStatus.CREATED).body(asistenciaService.registrar(request, auth));
+    }
+
+    @PatchMapping("/{id}")
+    @PreAuthorize(Acceso.ADMIN_DOCENTE)
+    public AsistenciaResponse corregir(@PathVariable Long id,
+            @Valid @RequestBody AsistenciaUpdateRequest request, Authentication auth) {
+        return asistenciaService.corregir(id, request, auth);
     }
 
     @PostMapping("/{id}/justificacion")

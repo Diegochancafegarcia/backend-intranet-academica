@@ -47,7 +47,7 @@ public class CalificacionService {
     /** Un docente solo puede calificar los cursos que tiene asignados en el aula del alumno. */
     @Transactional
     public CalificacionResponse registrar(CalificacionRequest r, Authentication auth) {
-        Docente docente = docenteDe(auth);
+        Docente docente = docenteParaRegistro(r, auth);
         Matricula matricula = matriculaService.buscar(r.matriculaId());
         Curso curso = cursoRepository.findById(r.cursoId())
                 .orElseThrow(() -> new ResourceNotFoundException("Curso", r.cursoId()));
@@ -76,10 +76,9 @@ public class CalificacionService {
 
     @Transactional
     public CalificacionResponse actualizar(Long id, CalificacionUpdateRequest r, Authentication auth) {
-        Docente docente = docenteDe(auth);
         Calificacion c = calificacionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Calificación", id));
-        if (!c.getDocente().getId().equals(docente.getId())) {
+        if (!esAdmin(auth) && !c.getDocente().getId().equals(docenteDe(auth).getId())) {
             throw new BusinessException("Solo el docente que registró la nota puede modificarla", HttpStatus.FORBIDDEN);
         }
         c.setNota(r.nota());
@@ -91,6 +90,21 @@ public class CalificacionService {
         alumnoService.buscar(alumnoId);
         alumnoService.verificarAcceso(alumnoId, auth);
         return calificacionRepository.buscarPorAlumno(alumnoId).stream().map(this::toResponse).toList();
+    }
+
+    private Docente docenteParaRegistro(CalificacionRequest request, Authentication auth) {
+        if (!esAdmin(auth)) {
+            return docenteDe(auth);
+        }
+        if (request.docenteId() == null) {
+            throw new BusinessException("Seleccione un docente asignado al curso y al aula");
+        }
+        return docenteRepository.findById(request.docenteId())
+                .orElseThrow(() -> new ResourceNotFoundException("Docente", request.docenteId()));
+    }
+
+    private boolean esAdmin(Authentication auth) {
+        return auth.getAuthorities().stream().anyMatch(rol -> "ROLE_ADMIN".equals(rol.getAuthority()));
     }
 
     private Docente docenteDe(Authentication auth) {

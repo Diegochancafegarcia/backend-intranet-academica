@@ -17,6 +17,7 @@ public final class CalificacionDtos {
     public record CalificacionRequest(
             @NotNull Long matriculaId,
             @NotNull Long cursoId,
+            Long docenteId,
             @NotNull @Min(1) @Max(4) Integer periodo,
             @NotNull @DecimalMin("0.00") @DecimalMax("20.00") BigDecimal nota,
             @Size(max = 200) String observacion) {

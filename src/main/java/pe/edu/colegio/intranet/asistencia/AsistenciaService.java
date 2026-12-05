@@ -12,6 +12,7 @@ import pe.edu.colegio.intranet.academico.AsignacionDocenteRepository;
 import pe.edu.colegio.intranet.alumno.AlumnoService;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaRequest;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaResponse;
+import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaUpdateRequest;
 import pe.edu.colegio.intranet.docente.Docente;
 import pe.edu.colegio.intranet.docente.DocenteRepository;
 import pe.edu.colegio.intranet.matricula.EstadoMatricula;
@@ -57,15 +58,27 @@ public class AsistenciaService {
 
         Asistencia a = asistenciaRepository.findByMatricula_IdAndFecha(matricula.getId(), r.fecha())
                 .orElseGet(Asistencia::new);
-        if (a.getEstadoJustificacion() == EstadoJustificacion.PENDIENTE && a.getEstado() != r.estado()) {
+        a.setMatricula(matricula);
+        a.setFecha(r.fecha());
+        aplicarCorreccion(a, r.estado(), r.observacion());
+        return toResponse(asistenciaRepository.save(a));
+    }
+
+    @Transactional
+    public AsistenciaResponse corregir(Long id, AsistenciaUpdateRequest request, Authentication auth) {
+        Asistencia asistencia = buscarParaActualizar(id);
+        verificarAula(asistencia.getMatricula(), auth);
+        aplicarCorreccion(asistencia, request.estado(), request.observacion());
+        return toResponse(asistencia);
+    }
+
+    private void aplicarCorreccion(Asistencia asistencia, EstadoAsistencia estado, String observacion) {
+        if (asistencia.getEstadoJustificacion() == EstadoJustificacion.PENDIENTE && asistencia.getEstado() != estado) {
             throw new BusinessException("Revise la justificación pendiente antes de cambiar el estado de la falta",
                     HttpStatus.CONFLICT);
         }
-        a.setMatricula(matricula);
-        a.setFecha(r.fecha());
-        a.setEstado(r.estado());
-        a.setObservacion(r.observacion());
-        return toResponse(asistenciaRepository.save(a));
+        asistencia.setEstado(estado);
+        asistencia.setObservacion(observacion);
     }
 
     @Transactional

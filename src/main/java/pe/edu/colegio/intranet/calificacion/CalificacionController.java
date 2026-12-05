@@ -26,14 +26,14 @@ public class CalificacionController {
     }
 
     @PostMapping("/calificaciones")
-    @PreAuthorize(Acceso.DOCENTE)
+    @PreAuthorize(Acceso.ADMIN_DOCENTE)
     public ResponseEntity<CalificacionResponse> registrar(@Valid @RequestBody CalificacionRequest request,
                                                           Authentication auth) {
         return ResponseEntity.status(HttpStatus.CREATED).body(calificacionService.registrar(request, auth));
     }
 
     @PutMapping("/calificaciones/{id}")
-    @PreAuthorize(Acceso.DOCENTE)
+    @PreAuthorize(Acceso.ADMIN_DOCENTE)
     public CalificacionResponse actualizar(@PathVariable Long id,
                                            @Valid @RequestBody CalificacionUpdateRequest request,
                                            Authentication auth) {
