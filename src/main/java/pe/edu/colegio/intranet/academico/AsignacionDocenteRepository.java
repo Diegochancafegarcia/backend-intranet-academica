@@ -6,6 +6,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface AsignacionDocenteRepository extends JpaRepository<AsignacionDocente, Long> {
 
+    boolean existsByCurso_IdAndAula_Id(Long cursoId, Long aulaId);
+
     boolean existsByDocente_IdAndCurso_IdAndAula_Id(Long docenteId, Long cursoId, Long aulaId);
 
     boolean existsByDocente_IdAndAula_Id(Long docenteId, Long aulaId);

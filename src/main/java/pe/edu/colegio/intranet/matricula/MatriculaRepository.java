@@ -1,6 +1,7 @@
 package pe.edu.colegio.intranet.matricula;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -9,6 +10,9 @@ import org.springframework.data.repository.query.Param;
 public interface MatriculaRepository extends JpaRepository<Matricula, Long> {
 
     boolean existsByAlumno_IdAndAula_AnioLectivo_IdAndEstado(Long alumnoId, Long anioLectivoId, EstadoMatricula estado);
+
+    Optional<Matricula> findFirstByAlumno_IdAndEstadoOrderByAula_AnioLectivo_ActivoDescAula_AnioLectivo_AnioDescIdDesc(
+            Long alumnoId, EstadoMatricula estado);
 
     long countByAula_IdAndEstado(Long aulaId, EstadoMatricula estado);
 

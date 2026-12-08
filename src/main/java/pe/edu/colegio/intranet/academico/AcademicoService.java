@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import pe.edu.colegio.intranet.academico.dto.AcademicoDtos.*;
@@ -116,16 +117,16 @@ public class AcademicoService {
         return lista.stream().map(this::toResponse).toList();
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AsignacionResponse crearAsignacion(AsignacionRequest r) {
         Docente docente = docenteRepository.findById(r.docenteId())
                 .orElseThrow(() -> new ResourceNotFoundException("Docente", r.docenteId()));
         Curso curso = cursoRepository.findById(r.cursoId())
                 .orElseThrow(() -> new ResourceNotFoundException("Curso", r.cursoId()));
-        Aula aula = aulaRepository.findById(r.aulaId())
+        Aula aula = aulaRepository.bloquearPorId(r.aulaId())
                 .orElseThrow(() -> new ResourceNotFoundException("Aula", r.aulaId()));
-        if (asignacionRepository.existsByDocente_IdAndCurso_IdAndAula_Id(docente.getId(), curso.getId(), aula.getId())) {
-            throw new BusinessException("Esa asignación ya existe", HttpStatus.CONFLICT);
+        if (asignacionRepository.existsByCurso_IdAndAula_Id(curso.getId(), aula.getId())) {
+            throw new BusinessException("Este curso ya está asignado a esta sección", HttpStatus.CONFLICT);
         }
         AsignacionDocente a = new AsignacionDocente();
         a.setDocente(docente);
