@@ -14,6 +14,9 @@ public final class HorarioDtos {
                                 @NotNull LocalTime inicio, @NotNull LocalTime fin) {
     }
 
+    public record TramoOcupado(LocalTime inicio, LocalTime fin) {
+    }
+
     public record BloqueResponse(Long id, Long asignacionId, int dia, LocalTime inicio, LocalTime fin,
                                  String curso, String docente) {
     }

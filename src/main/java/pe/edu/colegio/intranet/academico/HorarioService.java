@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import pe.edu.colegio.intranet.academico.dto.HorarioDtos.BloqueRequest;
 import pe.edu.colegio.intranet.academico.dto.HorarioDtos.BloqueResponse;
+import pe.edu.colegio.intranet.academico.dto.HorarioDtos.TramoOcupado;
 import pe.edu.colegio.intranet.alumno.AlumnoService;
 import pe.edu.colegio.intranet.docente.DocenteRepository;
 import pe.edu.colegio.intranet.matricula.EstadoMatricula;
@@ -54,13 +55,19 @@ public class HorarioService {
                 .orElseGet(List::of);
     }
 
+    public List<TramoOcupado> consultarOcupados(Long aulaId, Long asignacionId, int dia, Long excluirId) {
+        if (dia < 1 || dia > 5) {
+            throw new BusinessException("Selecciona un día de lunes a viernes");
+        }
+        return ocupados(buscarAsignacion(aulaId, asignacionId), dia, excluirId)
+                .stream().map(bloque -> new TramoOcupado(bloque.getInicio(), bloque.getFin())).toList();
+    }
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BloqueResponse guardar(Long aulaId, Long id, BloqueRequest request) {
-        Aula aula = bloquearAula(aulaId);
+        bloquearAula(aulaId);
         BloqueHorario bloque = id == null ? new BloqueHorario() : buscarBloque(aulaId, id);
-        AsignacionDocente asignacion = asignaciones.findById(request.asignacionId())
-                .filter(valor -> valor.getAula().getId().equals(aulaId))
-                .orElseThrow(() -> new BusinessException("Selecciona un curso y docente asignados a esta sección"));
+        AsignacionDocente asignacion = buscarAsignacion(aulaId, request.asignacionId());
         LocalTime inicio = request.inicio();
         LocalTime fin = request.fin();
         if (!inicio.isBefore(fin) || inicio.getSecond() != 0 || fin.getSecond() != 0
@@ -69,7 +76,8 @@ public class HorarioService {
         }
         Long docenteId = asignacion.getDocente().getId();
         docentes.bloquearPorId(docenteId).orElseThrow(() -> new ResourceNotFoundException("Docente", docenteId));
-        if (bloques.contarCruces(id, request.dia(), inicio, fin, aulaId, docenteId, aula.getAnioLectivo().getId()) > 0) {
+        if (ocupados(asignacion, request.dia(), id).stream()
+                .anyMatch(otro -> otro.getInicio().isBefore(fin) && otro.getFin().isAfter(inicio))) {
             throw new BusinessException("La sección o el docente ya tiene una clase que coincide con ese horario",
                     HttpStatus.CONFLICT);
         }
@@ -85,6 +93,18 @@ public class HorarioService {
     public void eliminar(Long aulaId, Long id) {
         bloquearAula(aulaId);
         bloques.delete(buscarBloque(aulaId, id));
+    }
+
+    private AsignacionDocente buscarAsignacion(Long aulaId, Long asignacionId) {
+        return asignaciones.findById(asignacionId)
+                .filter(valor -> valor.getAula().getId().equals(aulaId))
+                .orElseThrow(() -> new BusinessException("Selecciona un curso y docente asignados a esta sección"));
+    }
+
+    private List<BloqueHorario> ocupados(AsignacionDocente asignacion, int dia, Long excluirId) {
+        Aula aula = asignacion.getAula();
+        return bloques.buscarOcupados(excluirId, dia, aula.getId(), asignacion.getDocente().getId(),
+                aula.getAnioLectivo().getId());
     }
 
     private Aula bloquearAula(Long id) {

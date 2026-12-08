@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 import pe.edu.colegio.intranet.academico.dto.HorarioDtos.BloqueRequest;
 import pe.edu.colegio.intranet.academico.dto.HorarioDtos.BloqueResponse;
+import pe.edu.colegio.intranet.academico.dto.HorarioDtos.TramoOcupado;
 import pe.edu.colegio.intranet.security.Acceso;
 
 @RestController
@@ -32,6 +33,13 @@ public class HorarioController {
     @PreAuthorize(Acceso.TODOS)
     public List<BloqueResponse> listarPorAlumno(@PathVariable Long alumnoId, Authentication auth) {
         return horario.listarPorAlumno(alumnoId, auth);
+    }
+
+    @GetMapping("/aulas/{aulaId}/horario/ocupados")
+    @PreAuthorize(Acceso.ADMIN)
+    public List<TramoOcupado> consultarOcupados(@PathVariable Long aulaId, @RequestParam Long asignacionId,
+                                               @RequestParam int dia, @RequestParam(required = false) Long excluirId) {
+        return horario.consultarOcupados(aulaId, asignacionId, dia, excluirId);
     }
 
     @PostMapping("/aulas/{aulaId}/horario")
