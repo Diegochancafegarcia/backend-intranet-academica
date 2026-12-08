@@ -1,14 +1,18 @@
 package pe.edu.colegio.intranet.asistencia;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import pe.edu.colegio.intranet.academico.AsignacionDocenteRepository;
+import pe.edu.colegio.intranet.academico.BloqueHorario;
+import pe.edu.colegio.intranet.academico.BloqueHorarioRepository;
 import pe.edu.colegio.intranet.alumno.AlumnoService;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaRequest;
 import pe.edu.colegio.intranet.asistencia.dto.AsistenciaDtos.AsistenciaResponse;
@@ -28,40 +32,63 @@ public class AsistenciaService {
     private final AsistenciaRepository asistenciaRepository;
     private final MatriculaService matriculaService;
     private final AlumnoService alumnoService;
+    private final BloqueHorarioRepository bloquesHorario;
     private final DocenteRepository docenteRepository;
     private final AsignacionDocenteRepository asignacionRepository;
 
     public AsistenciaService(AsistenciaRepository asistenciaRepository, MatriculaService matriculaService,
                              DocenteRepository docenteRepository, AsignacionDocenteRepository asignacionRepository,
-                             AlumnoService alumnoService) {
+                             AlumnoService alumnoService, BloqueHorarioRepository bloquesHorario) {
         this.asistenciaRepository = asistenciaRepository;
         this.matriculaService = matriculaService;
         this.alumnoService = alumnoService;
+        this.bloquesHorario = bloquesHorario;
         this.docenteRepository = docenteRepository;
         this.asignacionRepository = asignacionRepository;
     }
 
-    /** El docente solo registra asistencia en aulas donde tiene al menos un curso asignado. Admin y Director pueden registrar en cualquier aula. */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AsistenciaResponse registrar(AsistenciaRequest r, Authentication auth) {
-        Matricula matricula = matriculaService.buscar(r.matriculaId());
+        Matricula matricula = matriculaService.bloquearParaAsistencia(r.matriculaId());
 
         if (matricula.getEstado() != EstadoMatricula.ACTIVA) {
             throw new BusinessException("La matrícula no está activa");
         }
 
-        verificarAula(matricula, auth);
-
-        if (r.fecha().isAfter(LocalDate.now())) {
+        if (r.fecha().isAfter(LocalDate.now(ZoneId.of("America/Lima")))) {
             throw new BusinessException("No se puede registrar asistencia de una fecha futura");
         }
 
-        Asistencia a = asistenciaRepository.findByMatricula_IdAndFecha(matricula.getId(), r.fecha())
-                .orElseGet(Asistencia::new);
+        BloqueHorario bloque = r.bloqueHorarioId() == null ? null : validarBloque(r, matricula, auth);
+        if (bloque == null) verificarAula(matricula, auth);
+        long bloqueId = bloque == null ? 0L : bloque.getId();
+        Asistencia a = asistenciaRepository.findByMatricula_IdAndFechaAndBloqueHorarioId(
+                matricula.getId(), r.fecha(), bloqueId).orElseGet(Asistencia::new);
         a.setMatricula(matricula);
         a.setFecha(r.fecha());
+        if (bloque != null && a.getId() == null) {
+            a.setBloqueHorarioId(bloqueId);
+            a.setCursoClase(bloque.getAsignacion().getCurso().getNombre());
+            a.setInicioClase(bloque.getInicio());
+            a.setFinClase(bloque.getFin());
+        }
         aplicarCorreccion(a, r.estado(), r.observacion());
         return toResponse(asistenciaRepository.save(a));
+    }
+
+    private BloqueHorario validarBloque(AsistenciaRequest request, Matricula matricula, Authentication auth) {
+        BloqueHorario bloque = bloquesHorario.findByIdAndAsignacion_Aula_Id(
+                request.bloqueHorarioId(), matricula.getAula().getId())
+                .orElseThrow(() -> new BusinessException("La clase no pertenece al aula de la matrícula"));
+        if (request.fecha().getDayOfWeek().getValue() != bloque.getDia()) {
+            throw new BusinessException("La clase no está programada para la fecha elegida");
+        }
+
+        if (!esAdminODirector(auth)
+                && !bloque.getAsignacion().getDocente().getUsuario().getCorreo().equalsIgnoreCase(auth.getName())) {
+            throw new BusinessException("Solo el docente asignado puede pasar asistencia en esta clase", HttpStatus.FORBIDDEN);
+        }
+        return bloque;
     }
 
     @Transactional
@@ -113,10 +140,7 @@ public class AsistenciaService {
     }
 
     private void verificarAula(Matricula matricula, Authentication auth) {
-        boolean esAdminODirector = auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN") || a.getAuthority().equals("ROLE_DIRECTOR"));
-
-        if (!esAdminODirector) {
+        if (!esAdminODirector(auth)) {
             Docente docente = docenteRepository.findByUsuario_Correo(auth.getName())
                     .orElseThrow(() -> new BusinessException("Su cuenta no está vinculada a un docente", HttpStatus.FORBIDDEN));
             if (!asignacionRepository.existsByDocente_IdAndAula_Id(docente.getId(), matricula.getAula().getId())) {
@@ -125,13 +149,20 @@ public class AsistenciaService {
         }
     }
 
-    public List<AsistenciaResponse> listar(LocalDate fecha, Long aulaId) {
-        return asistenciaRepository.buscarPorFechaYAula(fecha, aulaId).stream().map(this::toResponse).toList();
+    private boolean esAdminODirector(Authentication auth) {
+        return auth.getAuthorities().stream()
+                .anyMatch(autoridad -> autoridad.getAuthority().equals("ROLE_ADMIN")
+                        || autoridad.getAuthority().equals("ROLE_DIRECTOR"));
+    }
+
+    public List<AsistenciaResponse> listar(LocalDate fecha, Long aulaId, Long bloqueHorarioId) {
+        return asistenciaRepository.buscarPorFechaYAula(fecha, aulaId, bloqueHorarioId == null ? 0L : bloqueHorarioId)
+                .stream().map(this::toResponse).toList();
     }
 
     public List<AsistenciaResponse> listarPorMatricula(Long matriculaId, Authentication auth) {
         alumnoService.verificarAcceso(matriculaService.buscar(matriculaId).getAlumno().getId(), auth);
-        return asistenciaRepository.findByMatricula_IdOrderByFechaDesc(matriculaId).stream().map(this::toResponse).toList();
+        return asistenciaRepository.findByMatricula_IdOrderByFechaDescInicioClaseAsc(matriculaId).stream().map(this::toResponse).toList();
     }
 
     public List<AsistenciaResponse> listarPorAlumno(Long alumnoId) {
@@ -142,7 +173,8 @@ public class AsistenciaService {
         Matricula m = a.getMatricula();
         return new AsistenciaResponse(a.getId(), m.getId(), m.getAlumno().getCodigoAlumno(),
                 m.getAlumno().getNombres() + " " + m.getAlumno().getApellidos(),
-                a.getFecha(), a.getEstado(), a.getObservacion(),
+                a.getFecha(), a.getBloqueHorarioId() == 0 ? null : a.getBloqueHorarioId(),
+                a.getCursoClase(), a.getInicioClase(), a.getFinClase(), a.getEstado(), a.getObservacion(),
                 a.getMotivoJustificacion(), a.getEstadoJustificacion());
     }
 }

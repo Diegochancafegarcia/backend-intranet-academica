@@ -1,6 +1,7 @@
 package pe.edu.colegio.intranet.asistencia.dto;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -17,6 +18,7 @@ public final class AsistenciaDtos {
     public record AsistenciaRequest(
             @NotNull Long matriculaId,
             @NotNull LocalDate fecha,
+            Long bloqueHorarioId,
             @NotNull EstadoAsistencia estado,
             @Size(max = 200) String observacion) {
     }
@@ -38,6 +40,10 @@ public final class AsistenciaDtos {
             String codigoAlumno,
             String alumno,
             LocalDate fecha,
+            Long bloqueHorarioId,
+            String cursoClase,
+            LocalTime inicioClase,
+            LocalTime finClase,
             EstadoAsistencia estado,
             String observacion,
             String motivoJustificacion,

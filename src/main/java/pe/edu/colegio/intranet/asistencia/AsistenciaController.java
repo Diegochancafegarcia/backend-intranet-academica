@@ -65,8 +65,8 @@ public class AsistenciaController {
     @PreAuthorize(Acceso.PERSONAL)
     public List<AsistenciaResponse> listar(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
-            @RequestParam Long aulaId) {
-        return asistenciaService.listar(fecha, aulaId);
+            @RequestParam Long aulaId, @RequestParam(required = false) Long bloqueHorarioId) {
+        return asistenciaService.listar(fecha, aulaId, bloqueHorarioId);
     }
 
     /** Historial de asistencia de una matrícula: GET /api/v1/asistencias/matricula/1 */

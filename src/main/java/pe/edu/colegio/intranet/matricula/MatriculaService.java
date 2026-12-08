@@ -64,6 +64,11 @@ public class MatriculaService {
         return toResponse(matriculaRepository.save(m));
     }
 
+    public Matricula bloquearParaAsistencia(Long id) {
+        return matriculaRepository.bloquearPorId(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Matrícula", id));
+    }
+
     public Matricula buscar(Long id) {
         return matriculaRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Matrícula", id));
     }

@@ -18,6 +18,6 @@ public final class HorarioDtos {
     }
 
     public record BloqueResponse(Long id, Long asignacionId, int dia, LocalTime inicio, LocalTime fin,
-                                 String curso, String docente) {
+                                 Long cursoId, Long docenteId, String curso, String docente) {
     }
 }

@@ -1,6 +1,7 @@
 package pe.edu.colegio.intranet.asistencia;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -27,6 +28,18 @@ public class Asistencia {
 
     @Column(nullable = false)
     private LocalDate fecha;
+
+    @Column(name = "bloque_horario_id", nullable = false)
+    private long bloqueHorarioId;
+
+    @Column(name = "curso_clase", length = 100)
+    private String cursoClase;
+
+    @Column(name = "inicio_clase")
+    private LocalTime inicioClase;
+
+    @Column(name = "fin_clase")
+    private LocalTime finClase;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 15)

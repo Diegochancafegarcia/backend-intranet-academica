@@ -209,7 +209,11 @@ CREATE TABLE asistencias (
   motivo_justificacion VARCHAR(500) NULL,
   estado_justificacion VARCHAR(15) NULL,
   PRIMARY KEY (id),
-  UNIQUE KEY uk_asistencia (matricula_id, fecha),
+  bloque_horario_id BIGINT NOT NULL DEFAULT 0,
+  curso_clase   VARCHAR(100) NULL,
+  inicio_clase  TIME NULL,
+  fin_clase     TIME NULL,
+  UNIQUE KEY uk_asistencia (matricula_id, fecha, bloque_horario_id),
   KEY idx_asistencias_fecha (fecha),
   CONSTRAINT fk_asistencia_matricula FOREIGN KEY (matricula_id) REFERENCES matriculas (id),
   CONSTRAINT ck_asistencia_estado CHECK (estado IN ('ASISTIO','TARDANZA','FALTA','JUSTIFICADA'))

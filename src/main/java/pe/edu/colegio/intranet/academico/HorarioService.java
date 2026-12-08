@@ -120,6 +120,7 @@ public class HorarioService {
         AsignacionDocente asignacion = bloque.getAsignacion();
         var usuario = asignacion.getDocente().getUsuario();
         return new BloqueResponse(bloque.getId(), asignacion.getId(), bloque.getDia(), bloque.getInicio(),
-                bloque.getFin(), asignacion.getCurso().getNombre(), usuario.getNombres() + " " + usuario.getApellidos());
+                bloque.getFin(), asignacion.getCurso().getId(), asignacion.getDocente().getId(),
+                asignacion.getCurso().getNombre(), usuario.getNombres() + " " + usuario.getApellidos());
     }
 }
