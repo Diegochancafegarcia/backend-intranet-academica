@@ -1,35 +1,93 @@
 package pe.edu.colegio.intranet.auth;
 
+import java.util.List;
+import java.util.Map;
+
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
-/** Envía los correos de la intranet (por ahora, el de recuperación de contraseña). */
+/**
+ * Envía los correos de la intranet (por ahora, el de recuperación de contraseña).
+ *
+ * En local usa SMTP (Gmail). En Railway el SMTP saliente está bloqueado en los
+ * planes Free/Trial/Hobby, así que si existe RESEND_API_KEY se usa la API HTTPS
+ * de Resend, que funciona en cualquier plan.
+ */
 @Service
 public class EmailService {
 
+    private static final Logger log = LoggerFactory.getLogger(EmailService.class);
+    private static final String ASUNTO = "Recuperación de contraseña - Intranet Académica";
+
     private final JavaMailSender mailSender;
-    private final String remitente;
+    private final String remitenteSmtp;
+    private final String remitenteResend;
+    private final String resendApiKey;
+    private final RestClient resendClient;
 
     public EmailService(JavaMailSender mailSender,
-                        @Value("${app.mail.from}") String remitente) {
+                        @Value("${app.mail.from}") String remitenteSmtp,
+                        @Value("${app.mail.resend.from:onboarding@resend.dev}") String remitenteResend,
+                        @Value("${app.mail.resend.api-key:}") String resendApiKey) {
         this.mailSender = mailSender;
-        this.remitente = remitente;
+        this.remitenteSmtp = remitenteSmtp;
+        this.remitenteResend = remitenteResend;
+        this.resendApiKey = resendApiKey;
+        this.resendClient = RestClient.builder().baseUrl("https://api.resend.com").build();
     }
 
     public void enviarRecuperacionPassword(String destino, String nombre, String enlace) {
+        if (resendApiKey != null && !resendApiKey.isBlank()) {
+            enviarConResend(destino, nombre, enlace);
+        } else {
+            enviarConSmtp(destino, nombre, enlace);
+        }
+    }
+
+    private void enviarConResend(String destino, String nombre, String enlace) {
+        Map<String, Object> cuerpo = Map.of(
+                "from", remitenteResend,
+                "to", List.of(destino),
+                "subject", ASUNTO,
+                "html", textoHtml(nombre, enlace),
+                "text", textoPlano(nombre, enlace));
+        try {
+            resendClient.post()
+                    .uri("/emails")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + resendApiKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(cuerpo)
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("Correo de recuperación enviado por Resend a {}", destino);
+        } catch (RestClientResponseException ex) {
+            log.error("Resend rechazó el correo a {}: {} {}", destino,
+                    ex.getStatusCode(), ex.getResponseBodyAsString());
+            throw new IllegalStateException("Resend rechazó el correo de recuperación", ex);
+        }
+    }
+
+    private void enviarConSmtp(String destino, String nombre, String enlace) {
         try {
             MimeMessage mensaje = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mensaje, true, "UTF-8");
-            helper.setFrom(remitente);
+            helper.setFrom(remitenteSmtp);
             helper.setTo(destino);
-            helper.setSubject("Recuperación de contraseña - Intranet Académica");
+            helper.setSubject(ASUNTO);
             helper.setText(textoPlano(nombre, enlace), textoHtml(nombre, enlace));
             mailSender.send(mensaje);
+            log.info("Correo de recuperación enviado por SMTP a {}", destino);
         } catch (MessagingException ex) {
             throw new IllegalStateException("No se pudo construir el correo de recuperación", ex);
         }
