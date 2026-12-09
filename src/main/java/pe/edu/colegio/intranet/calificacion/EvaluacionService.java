@@ -59,12 +59,7 @@ public class EvaluacionService {
                     || marca.estado() != Estado.CALIFICADA && marca.nota() != null) {
                 throw new BusinessException("Indique una nota solo para las evaluaciones calificadas");
             }
-            var matricula = jdbc.queryForList("""
-                    SELECT id FROM matriculas WHERE id=? AND aula_id=? AND estado='ACTIVA' FOR UPDATE
-                    """, Long.class, marca.matriculaId(), aula);
-            if (matricula.isEmpty()) {
-                throw new BusinessException("La matrícula no está activa en esta aula", HttpStatus.FORBIDDEN);
-            }
+            bloquearMatriculaActiva(aula, marca.matriculaId());
             if (marca.estado() == Estado.PENDIENTE) {
                 jdbc.update("""
                         DELETE FROM notas_evaluacion
@@ -77,19 +72,70 @@ public class EvaluacionService {
                         """, marca.matriculaId(), curso, bimestre, datos.tipo().name(), datos.semana(),
                         marca.nota(), marca.nota());
             }
-            actualizarPromedio(marca.matriculaId(), curso, bimestre, docente.getId());
+            actualizarPromedio(marca.matriculaId(), curso, bimestre, docente.getId(), aula);
         }
         return leerPlanilla(aula, curso, bimestre);
     }
 
     private Docente validarAcceso(Long aula, Long curso, int bimestre, Authentication auth) {
         if (bimestre < 1 || bimestre > 4) throw new BusinessException("El bimestre debe estar entre 1 y 4");
+        return docenteAsignado(aula, curso, auth);
+    }
+
+    private void bloquearMatriculaActiva(Long aula, Long matricula) {
+        var encontrada = jdbc.queryForList("""
+                SELECT id FROM matriculas WHERE id=? AND aula_id=? AND estado='ACTIVA' FOR UPDATE
+                """, Long.class, matricula, aula);
+        if (encontrada.isEmpty()) {
+            throw new BusinessException("La matrícula no está activa en esta aula", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    @Transactional
+    public List<NotaIndividual> corregir(Long aula, Long curso, Long matricula, int bimestre,
+                                        Tipo tipo, int semana, BigDecimal nota, Authentication auth) {
+        Long docente = esAdmin(auth) ? null : docenteAsignado(aula, curso, auth).getId();
+        bloquearMatriculaActiva(aula, matricula);
+        var existente = jdbc.queryForList("""
+                SELECT semana FROM notas_evaluacion
+                WHERE matricula_id=? AND curso_id=? AND bimestre=? AND tipo=? AND semana=? FOR UPDATE
+                """, Integer.class, matricula, curso, bimestre, tipo.name(), semana);
+        if (existente.isEmpty()) {
+            throw new BusinessException("La evaluación ya no está registrada. Actualice la ficha.", HttpStatus.NOT_FOUND);
+        }
+        jdbc.update("""
+                UPDATE notas_evaluacion SET nota=?
+                WHERE matricula_id=? AND curso_id=? AND bimestre=? AND tipo=? AND semana=?
+                """, nota, matricula, curso, bimestre, tipo.name(), semana);
+        actualizarPromedio(matricula, curso, bimestre, docente, aula);
+        return consultarAlumno(aula, curso, matricula, auth);
+    }
+
+    @Transactional(readOnly = true)
+    public List<NotaIndividual> consultarAlumno(Long aula, Long curso, Long matricula, Authentication auth) {
+        if (!esAdmin(auth)) {
+            docenteAsignado(aula, curso, auth);
+        }
+        return jdbc.query("""
+                SELECT e.bimestre, e.tipo, e.semana, e.nota FROM notas_evaluacion e
+                JOIN matriculas m ON m.id=e.matricula_id
+                WHERE e.matricula_id=? AND m.aula_id=? AND e.curso_id=?
+                ORDER BY e.bimestre, e.tipo, e.semana
+                """, (rs, fila) -> new NotaIndividual(rs.getInt(1), Tipo.valueOf(rs.getString(2)),
+                        rs.getInt(3), rs.getBigDecimal(4)), matricula, aula, curso);
+    }
+
+    private Docente docenteAsignado(Long aula, Long curso, Authentication auth) {
         var docente = docentes.findByUsuario_Correo(auth.getName())
                 .orElseThrow(() -> new BusinessException("Su cuenta no está vinculada a un docente", HttpStatus.FORBIDDEN));
         if (!asignaciones.existsByDocente_IdAndCurso_IdAndAula_Id(docente.getId(), curso, aula)) {
             throw new BusinessException("No tiene asignado este curso en esta aula", HttpStatus.FORBIDDEN);
         }
         return docente;
+    }
+
+    private boolean esAdmin(Authentication auth) {
+        return auth.getAuthorities().stream().anyMatch(rol -> "ROLE_ADMIN".equals(rol.getAuthority()));
     }
 
     private Planilla leerPlanilla(Long aula, Long curso, int bimestre) {
@@ -109,7 +155,7 @@ public class EvaluacionService {
         return new Planilla(evaluaciones, promedios);
     }
 
-    private void actualizarPromedio(Long matricula, Long curso, int bimestre, Long docente) {
+    private void actualizarPromedio(Long matricula, Long curso, int bimestre, Long docente, Long aula) {
         Map<Tipo, List<BigDecimal>> grupos = jdbc.query("""
                 SELECT tipo, nota FROM notas_evaluacion
                 WHERE matricula_id=? AND curso_id=? AND bimestre=? AND nota IS NOT NULL FOR UPDATE
@@ -144,6 +190,12 @@ public class EvaluacionService {
                     * (divisorComun / notas.size()))));
         }
         BigDecimal promedio = total.divide(BigDecimal.valueOf(100L * divisorComun), 2, RoundingMode.HALF_UP);
+        if (docente == null) {
+            docente = jdbc.queryForList("""
+                    SELECT docente_id FROM calificaciones WHERE matricula_id=? AND curso_id=? AND periodo=? FOR UPDATE
+                    """, Long.class, matricula, curso, bimestre).stream().findFirst()
+                    .orElseGet(() -> docenteParaPromedio(aula, curso));
+        }
 
         jdbc.update("""
                 INSERT IGNORE INTO calificaciones_calculadas (calificacion_id, nota_anterior)
@@ -157,5 +209,15 @@ public class EvaluacionService {
                 INSERT IGNORE INTO calificaciones_calculadas (calificacion_id)
                 SELECT id FROM calificaciones WHERE matricula_id=? AND curso_id=? AND periodo=?
                 """, matricula, curso, bimestre);
+    }
+
+    private Long docenteParaPromedio(Long aula, Long curso) {
+        var asignados = asignaciones.findByAula_Id(aula).stream()
+                .filter(a -> a.getCurso().getId().equals(curso))
+                .map(a -> a.getDocente().getId()).distinct().toList();
+        if (asignados.size() != 1) {
+            throw new BusinessException("La nota debe cerrarla un docente asignado al curso");
+        }
+        return asignados.get(0);
     }
 }
