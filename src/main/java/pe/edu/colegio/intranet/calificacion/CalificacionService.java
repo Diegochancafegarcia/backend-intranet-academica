@@ -3,6 +3,7 @@ package pe.edu.colegio.intranet.calificacion;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,22 +33,26 @@ public class CalificacionService {
     private final DocenteRepository docenteRepository;
     private final AsignacionDocenteRepository asignacionRepository;
     private final AlumnoService alumnoService;
+    private final JdbcTemplate jdbc;
 
     public CalificacionService(CalificacionRepository calificacionRepository, MatriculaService matriculaService,
                                CursoRepository cursoRepository, DocenteRepository docenteRepository,
-                               AsignacionDocenteRepository asignacionRepository, AlumnoService alumnoService) {
+                               AsignacionDocenteRepository asignacionRepository, AlumnoService alumnoService,
+                               JdbcTemplate jdbc) {
         this.calificacionRepository = calificacionRepository;
         this.matriculaService = matriculaService;
         this.cursoRepository = cursoRepository;
         this.docenteRepository = docenteRepository;
         this.asignacionRepository = asignacionRepository;
         this.alumnoService = alumnoService;
+        this.jdbc = jdbc;
     }
 
     /** Un docente solo puede calificar los cursos que tiene asignados en el aula del alumno. */
     @Transactional
     public CalificacionResponse registrar(CalificacionRequest r, Authentication auth) {
         Docente docente = docenteParaRegistro(r, auth);
+        bloquearMatricula(r.matriculaId());
         Matricula matricula = matriculaService.buscar(r.matriculaId());
         Curso curso = cursoRepository.findById(r.cursoId())
                 .orElseThrow(() -> new ResourceNotFoundException("Curso", r.cursoId()));
@@ -76,14 +81,26 @@ public class CalificacionService {
 
     @Transactional
     public CalificacionResponse actualizar(Long id, CalificacionUpdateRequest r, Authentication auth) {
-        Calificacion c = calificacionRepository.findById(id)
+        var matriculas = jdbc.queryForList("SELECT matricula_id FROM calificaciones WHERE id=?", Long.class, id);
+        if (!matriculas.isEmpty()) bloquearMatricula(matriculas.get(0));
+        Calificacion c = calificacionRepository.buscarParaActualizar(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Calificación", id));
         if (!esAdmin(auth) && !c.getDocente().getId().equals(docenteDe(auth).getId())) {
             throw new BusinessException("Solo el docente que registró la nota puede modificarla", HttpStatus.FORBIDDEN);
         }
+        boolean calculada = !jdbc.queryForList("""
+                SELECT calificacion_id FROM calificaciones_calculadas WHERE calificacion_id=? FOR UPDATE
+                """, Long.class, id).isEmpty();
+        if (calculada && c.getNota().compareTo(r.nota()) != 0) {
+            throw new BusinessException("Esta nota se calcula en la planilla de evaluaciones. Corrija la evaluación correspondiente.");
+        }
         c.setNota(r.nota());
         c.setObservacion(r.observacion());
         return toResponse(c);
+    }
+
+    private void bloquearMatricula(Long matriculaId) {
+        jdbc.queryForList("SELECT id FROM matriculas WHERE id=? FOR UPDATE", Long.class, matriculaId);
     }
 
     public List<CalificacionResponse> listarPorAlumno(Long alumnoId, Authentication auth) {
