@@ -140,6 +140,8 @@ final class BoletaPdf {
         }
 
         private void encabezadoTabla() throws IOException {
+            escribir("Notas por curso", negrita, 12, GUINDA, MARGEN, y);
+            y -= 18;
             float x = MARGEN;
             celda(x, y, COLUMNAS[0], 34, "Área curricular", GUINDA, Color.WHITE, negrita, 9, false);
             x += COLUMNAS[0];
@@ -182,7 +184,16 @@ final class BoletaPdf {
         }
 
         private float altura(Fila fila) {
-            return fila.finalBimestre() ? 18 : 15;
+            int lineas = 1;
+            try {
+                lineas = Math.max(lineas, ajustar(fila.criterio(), normal, 8, COLUMNAS[1] - 10).size());
+                for (int i = 0; i < 4; i++) {
+                    lineas = Math.max(lineas, ajustar(fila.notas().get(i), normal, 8, COLUMNAS[i + 2] - 8).size());
+                }
+            } catch (IOException ignored) {
+                // Se conserva una altura mínima si el texto no pudiera medirse.
+            }
+            return Math.max(fila.finalBimestre() ? 20 : 18, 8 + lineas * 10);
         }
 
         private void titulo(String nombre, String nota) throws IOException {
