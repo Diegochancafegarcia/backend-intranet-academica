@@ -9,6 +9,8 @@ import org.springframework.data.jpa.repository.Query;
 public interface BloqueHorarioRepository extends JpaRepository<BloqueHorario, Long> {
     List<BloqueHorario> findByAsignacion_Aula_IdOrderByDiaAscInicioAsc(Long aulaId);
 
+    List<BloqueHorario> findByAsignacion_Docente_IdOrderByDiaAscInicioAsc(Long docenteId);
+
     Optional<BloqueHorario> findByIdAndAsignacion_Aula_Id(Long id, Long aulaId);
 
     @Query("""

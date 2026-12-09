@@ -17,7 +17,10 @@ public final class HorarioDtos {
     public record TramoOcupado(LocalTime inicio, LocalTime fin) {
     }
 
+    public record PausaHorario(String nombre, LocalTime inicio, LocalTime fin) {
+    }
+
     public record BloqueResponse(Long id, Long asignacionId, int dia, LocalTime inicio, LocalTime fin,
-                                 Long cursoId, Long docenteId, String curso, String docente) {
+                                 Long cursoId, Long docenteId, String curso, String docente, String aula) {
     }
 }

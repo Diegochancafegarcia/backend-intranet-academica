@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import pe.edu.colegio.intranet.academico.dto.HorarioDtos.BloqueRequest;
 import pe.edu.colegio.intranet.academico.dto.HorarioDtos.BloqueResponse;
+import pe.edu.colegio.intranet.academico.dto.HorarioDtos.PausaHorario;
 import pe.edu.colegio.intranet.academico.dto.HorarioDtos.TramoOcupado;
 import pe.edu.colegio.intranet.alumno.AlumnoService;
 import pe.edu.colegio.intranet.docente.DocenteRepository;
@@ -22,6 +23,10 @@ import pe.edu.colegio.intranet.shared.exception.ResourceNotFoundException;
 @Service
 @Transactional(readOnly = true)
 public class HorarioService {
+    private static final List<PausaHorario> PAUSAS = List.of(
+            new PausaHorario("Lonchera", LocalTime.of(9, 30), LocalTime.of(9, 40)),
+            new PausaHorario("Recreo", LocalTime.of(9, 40), LocalTime.of(9, 50)));
+
     private final BloqueHorarioRepository bloques;
     private final AulaRepository aulas;
     private final AsignacionDocenteRepository asignaciones;
@@ -45,6 +50,10 @@ public class HorarioService {
                 .stream().map(this::respuesta).toList();
     }
 
+    public List<PausaHorario> pausas() {
+        return PAUSAS;
+    }
+
     public List<BloqueResponse> listarPorAlumno(Long alumnoId, Authentication auth) {
         alumnos.buscar(alumnoId);
         alumnos.verificarAcceso(alumnoId, auth);
@@ -53,6 +62,14 @@ public class HorarioService {
                         alumnoId, EstadoMatricula.ACTIVA)
                 .map(matricula -> listar(matricula.getAula().getId()))
                 .orElseGet(List::of);
+    }
+
+    public List<BloqueResponse> listarPorDocente(Authentication auth) {
+        Long docenteId = docentes.findByUsuario_Correo(auth.getName())
+                .map(docente -> docente.getId())
+                .orElseThrow(() -> new BusinessException("No se encontró el perfil del docente autenticado"));
+        return bloques.findByAsignacion_Docente_IdOrderByDiaAscInicioAsc(docenteId)
+                .stream().map(this::respuesta).toList();
     }
 
     public List<TramoOcupado> consultarOcupados(Long aulaId, Long asignacionId, int dia, Long excluirId) {
@@ -73,6 +90,12 @@ public class HorarioService {
         if (!inicio.isBefore(fin) || inicio.getSecond() != 0 || fin.getSecond() != 0
                 || inicio.getNano() != 0 || fin.getNano() != 0) {
             throw new BusinessException("Ingresa horas en minutos y una hora de fin posterior al inicio");
+        }
+        for (PausaHorario pausa : PAUSAS) {
+            if (pausa.inicio().isBefore(fin) && pausa.fin().isAfter(inicio)) {
+                throw new BusinessException("La clase coincide con la pausa de " + pausa.nombre(),
+                        HttpStatus.CONFLICT);
+            }
         }
         Long docenteId = asignacion.getDocente().getId();
         docentes.bloquearPorId(docenteId).orElseThrow(() -> new ResourceNotFoundException("Docente", docenteId));
@@ -121,6 +144,7 @@ public class HorarioService {
         var usuario = asignacion.getDocente().getUsuario();
         return new BloqueResponse(bloque.getId(), asignacion.getId(), bloque.getDia(), bloque.getInicio(),
                 bloque.getFin(), asignacion.getCurso().getId(), asignacion.getDocente().getId(),
-                asignacion.getCurso().getNombre(), usuario.getNombres() + " " + usuario.getApellidos());
+                asignacion.getCurso().getNombre(), usuario.getNombres() + " " + usuario.getApellidos(),
+                asignacion.getAula().getGrado().getNombre() + " \"" + asignacion.getAula().getSeccion() + "\"");
     }
 }
