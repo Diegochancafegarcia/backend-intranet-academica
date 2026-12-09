@@ -16,6 +16,7 @@ import pe.edu.colegio.intranet.alumno.dto.AlumnoDtos.ApoderadoResumen;
 import pe.edu.colegio.intranet.alumno.dto.AlumnoDtos.VincularApoderadoRequest;
 import pe.edu.colegio.intranet.apoderado.Apoderado;
 import pe.edu.colegio.intranet.apoderado.ApoderadoRepository;
+import pe.edu.colegio.intranet.shared.CodigoEscolarService;
 import pe.edu.colegio.intranet.shared.exception.BusinessException;
 import pe.edu.colegio.intranet.shared.exception.ResourceNotFoundException;
 
@@ -28,12 +29,14 @@ public class AlumnoService {
     private final AlumnoRepository alumnoRepository;
     private final ApoderadoRepository apoderadoRepository;
     private final AlumnoApoderadoRepository alumnoApoderadoRepository;
+    private final CodigoEscolarService codigos;
 
     public AlumnoService(AlumnoRepository alumnoRepository, ApoderadoRepository apoderadoRepository,
-                         AlumnoApoderadoRepository alumnoApoderadoRepository) {
+                         AlumnoApoderadoRepository alumnoApoderadoRepository, CodigoEscolarService codigos) {
         this.alumnoRepository = alumnoRepository;
         this.apoderadoRepository = apoderadoRepository;
         this.alumnoApoderadoRepository = alumnoApoderadoRepository;
+        this.codigos = codigos;
     }
 
     public List<AlumnoResponse> listar() {
@@ -63,13 +66,9 @@ public class AlumnoService {
 
     @Transactional
     public AlumnoResponse crear(AlumnoRequest r) {
-        String codigo = r.codigoAlumno().trim();
-        if (alumnoRepository.existsByCodigoAlumno(codigo)) {
-            throw new BusinessException("Ya existe un alumno con ese código", HttpStatus.CONFLICT);
-        }
         Alumno a = new Alumno();
         copiar(r, a);
-        a.setCodigoAlumno(codigo);
+        a.setCodigoAlumno(codigos.asignar(CodigoEscolarService.Tipo.ALUMNO));
         a.setEstado(EstadoAlumno.ACTIVO);
         return toResponse(alumnoRepository.save(a));
     }
@@ -77,12 +76,7 @@ public class AlumnoService {
     @Transactional
     public AlumnoResponse actualizar(Long id, AlumnoRequest r) {
         Alumno a = buscar(id);
-        String codigo = r.codigoAlumno().trim();
-        if (!codigo.equals(a.getCodigoAlumno()) && alumnoRepository.existsByCodigoAlumno(codigo)) {
-            throw new BusinessException("Ya existe un alumno con ese código", HttpStatus.CONFLICT);
-        }
         copiar(r, a);
-        a.setCodigoAlumno(codigo);
         return toResponse(a);
     }
 

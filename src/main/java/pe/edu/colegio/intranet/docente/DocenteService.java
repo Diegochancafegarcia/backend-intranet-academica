@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import pe.edu.colegio.intranet.docente.dto.DocenteDtos.DocenteRequest;
 import pe.edu.colegio.intranet.docente.dto.DocenteDtos.DocenteResponse;
+import pe.edu.colegio.intranet.shared.CodigoEscolarService;
 import pe.edu.colegio.intranet.shared.exception.BusinessException;
 import pe.edu.colegio.intranet.shared.exception.ResourceNotFoundException;
 import pe.edu.colegio.intranet.usuario.Usuario;
@@ -19,10 +20,13 @@ public class DocenteService {
 
     private final DocenteRepository docenteRepository;
     private final UsuarioRepository usuarioRepository;
+    private final CodigoEscolarService codigos;
 
-    public DocenteService(DocenteRepository docenteRepository, UsuarioRepository usuarioRepository) {
+    public DocenteService(DocenteRepository docenteRepository, UsuarioRepository usuarioRepository,
+                          CodigoEscolarService codigos) {
         this.docenteRepository = docenteRepository;
         this.usuarioRepository = usuarioRepository;
+        this.codigos = codigos;
     }
 
     public List<DocenteResponse> listar() {
@@ -48,12 +52,9 @@ public class DocenteService {
         if (docenteRepository.existsByUsuario_Id(usuario.getId())) {
             throw new BusinessException("Esa cuenta ya está vinculada a un docente", HttpStatus.CONFLICT);
         }
-        if (docenteRepository.existsByCodigoDocente(r.codigoDocente().trim())) {
-            throw new BusinessException("Ya existe un docente con ese código", HttpStatus.CONFLICT);
-        }
         Docente d = new Docente();
         d.setUsuario(usuario);
-        d.setCodigoDocente(r.codigoDocente().trim());
+        d.setCodigoDocente(codigos.asignar(CodigoEscolarService.Tipo.DOCENTE));
         d.setEspecialidad(r.especialidad());
         d.setTelefono(r.telefono());
         return toResponse(docenteRepository.save(d));
@@ -62,11 +63,6 @@ public class DocenteService {
     @Transactional
     public DocenteResponse actualizar(Long id, DocenteRequest r) {
         Docente d = buscar(id);
-        String codigo = r.codigoDocente().trim();
-        if (!codigo.equals(d.getCodigoDocente()) && docenteRepository.existsByCodigoDocente(codigo)) {
-            throw new BusinessException("Ya existe un docente con ese código", HttpStatus.CONFLICT);
-        }
-        d.setCodigoDocente(codigo);
         d.setEspecialidad(r.especialidad());
         d.setTelefono(r.telefono());
         return toResponse(d);

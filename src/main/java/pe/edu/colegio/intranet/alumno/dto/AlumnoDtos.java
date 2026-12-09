@@ -17,7 +17,7 @@ public final class AlumnoDtos {
     }
 
     public record AlumnoRequest(
-            @NotBlank @Size(max = 20) String codigoAlumno,
+            @Size(max = 20) String codigoAlumno,
             @NotBlank @Size(max = 100) String nombres,
             @NotBlank @Size(max = 120) String apellidos,
             @NotNull @Past LocalDate fechaNacimiento,
