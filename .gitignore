@@ -4,3 +4,5 @@ target/
 *.iml
 *.log
 .env
+application-local.properties
+application-mail.properties

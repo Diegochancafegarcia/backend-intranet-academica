@@ -47,6 +47,19 @@ CREATE TABLE usuario_roles (
   CONSTRAINT fk_usuario_roles_rol     FOREIGN KEY (rol_id)     REFERENCES roles (id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE password_reset_tokens (
+  id          BIGINT       NOT NULL AUTO_INCREMENT,
+  token       VARCHAR(100) NOT NULL,
+  usuario_id  BIGINT       NOT NULL,
+  expira_en   TIMESTAMP    NOT NULL,
+  usado       BOOLEAN      NOT NULL DEFAULT FALSE,
+  creado_en   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_password_reset_token (token),
+  KEY idx_password_reset_usuario (usuario_id),
+  CONSTRAINT fk_password_reset_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- ---------------------------------------------------------------------
 --  2. DOCENTES, APODERADOS Y ALUMNOS
 -- ---------------------------------------------------------------------
