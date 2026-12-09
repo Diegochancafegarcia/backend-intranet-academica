@@ -4,8 +4,11 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
@@ -25,6 +28,17 @@ import pe.edu.colegio.intranet.shared.exception.BusinessException;
 
 @Service
 public class BoletaService {
+    private record PeriodoMatricula(long matricula, int bimestre) {}
+    private record NotaPendiente(long matricula, long curso, int bimestre) {}
+    private record Criterio(long matricula, long curso, int bimestre, String tipo, BigDecimal promedio) {}
+    private record TipoEvaluacion(String codigo, String etiqueta) {}
+
+    private static final List<TipoEvaluacion> CRITERIOS = List.of(
+            new TipoEvaluacion("PRACTICA", "Prácticas semanales"),
+            new TipoEvaluacion("PARTICIPACION", "Participación"),
+            new TipoEvaluacion("MENSUAL", "Examen mensual"),
+            new TipoEvaluacion("BIMESTRAL", "Examen bimestral"));
+
     private final JdbcTemplate jdbc;
     private final MatriculaRepository matriculas;
     private final AlumnoService alumnos;
@@ -77,9 +91,7 @@ public class BoletaService {
             throw new BusinessException("Hay cursos con evaluaciones iniciadas cuyo promedio aún está pendiente");
         }
         var calificaciones = notasAlumno.stream()
-                .filter(n -> n.matriculaId().equals(p.matriculaId()) && n.periodo().equals(p.bimestre()))
-                .sorted(Comparator.comparing(CalificacionResponse::curso))
-                .toList();
+                .filter(n -> n.matriculaId().equals(p.matriculaId()) && n.periodo().equals(p.bimestre())).toList();
         if (calificaciones.isEmpty()) {
             throw new BusinessException("Este bimestre todavía no tiene notas para la matrícula", HttpStatus.BAD_REQUEST);
         }
@@ -87,38 +99,20 @@ public class BoletaService {
                 .filter(a -> !a.fecha().isBefore(p.desde()) && !a.fecha().isAfter(p.hasta()))
                 .toList();
 
-        List<String> contenido = new ArrayList<>();
-        contenido.add("I.E. N.° 80892 Santa Rosa de Lima");
-        contenido.add("Boleta de calificaciones — Bimestre " + p.bimestre() + " / " + anio.getAnio());
-        contenido.add(alumno.getNombres() + " " + alumno.getApellidos() + " (" + alumno.getCodigoAlumno() + ")");
-        contenido.add(aula.getGrado().getNombre() + " — Sección " + aula.getSeccion());
-        contenido.add("Periodo de asistencia: " + p.desde() + " al " + p.hasta());
-        contenido.add("");
-        contenido.add("Calificaciones (escala de 0 a 20)");
-        for (var nota : calificaciones) {
-            contenido.add(nota.curso() + " — " + nota.nota().toPlainString());
-            if (nota.observacion() != null && !nota.observacion().isBlank()) {
-                contenido.add("Observación: " + nota.observacion());
-            }
-        }
-        contenido.add("");
-        contenido.add("Asistencia — cantidad de registros");
+        List<BoletaPdf.Asistencia> totalesAsistencia = new ArrayList<>();
         for (var estado : EstadoAsistencia.values()) {
             long diarios = marcas.stream().filter(a -> a.estado() == estado && a.bloqueHorarioId() == null).count();
             long porClase = marcas.stream().filter(a -> a.estado() == estado && a.bloqueHorarioId() != null).count();
-            contenido.add(estado + ": " + diarios + " diarios, " + porClase + " por clase");
+            totalesAsistencia.add(new BoletaPdf.Asistencia(estadoAsistencia(estado), diarios, porClase));
         }
-        if (p.bimestre() == 4) {
-            var matriculasDelAnio = jdbc.queryForList("""
-                    SELECT m.id FROM matriculas m JOIN aulas a ON a.id=m.aula_id
-                    WHERE m.alumno_id=? AND a.anio_lectivo_id=?
-                    """, Long.class, alumnoId, anio.getId());
-            agregarResumenAnual(contenido, notasAlumno.stream()
-                    .filter(n -> matriculasDelAnio.contains(n.matriculaId()))
-                    .filter(n -> !cursosPendientes(n.matriculaId(), n.periodo()).contains(n.cursoId()))
-                    .toList());
-        }
-        byte[] pdf = BoletaPdf.generar(contenido);
+        var areas = prepararAreas(alumnoId, aula.getId(), anio.getId(), p, notasAlumno);
+        var observaciones = calificaciones.stream()
+                .filter(n -> n.observacion() != null && !n.observacion().isBlank())
+                .map(n -> new BoletaPdf.Observacion(n.curso(), n.observacion())).toList();
+        byte[] pdf = BoletaPdf.generar(new BoletaPdf.Libreta(anio.getAnio(), p.bimestre(),
+                aula.getGrado().getNombre(), aula.getSeccion(), alumno.getCodigoAlumno(),
+                alumno.getApellidos() + ", " + alumno.getNombres(), p.desde(), p.hasta(),
+                areas, totalesAsistencia, observaciones));
         jdbc.update("""
                 INSERT INTO boletas_bimestrales (matricula_id, bimestre, pdf) VALUES (?, ?, ?)
                 ON DUPLICATE KEY UPDATE pdf=?
@@ -135,37 +129,98 @@ public class BoletaService {
                 """, Long.class, matricula, periodo);
     }
 
-    private void agregarResumenAnual(List<String> contenido, List<CalificacionResponse> notasDelAnio) {
-        contenido.add("");
-        contenido.add("Resumen anual por curso");
-        contenido.add("Cada bimestre tiene el mismo peso. El promedio requiere cuatro notas.");
-        var notasPorCurso = notasDelAnio.stream().collect(Collectors.groupingBy(CalificacionResponse::cursoId));
-        notasPorCurso.values().stream()
-                .sorted(Comparator.comparing(curso -> curso.get(0).curso()))
-                .forEach(curso -> {
-                    contenido.add(curso.get(0).curso());
-                    var notasPorBimestre = curso.stream().collect(Collectors.groupingBy(CalificacionResponse::periodo));
-                    List<String> periodos = new ArrayList<>();
-                    List<BigDecimal> consolidadas = new ArrayList<>();
-                    for (int bimestre = 1; bimestre <= 4; bimestre++) {
-                        var valores = notasPorBimestre.getOrDefault(bimestre, List.of()).stream()
-                                .map(n -> n.nota().stripTrailingZeros()).distinct().toList();
-                        if (valores.size() == 1) {
-                            BigDecimal valor = valores.get(0);
-                            consolidadas.add(valor);
-                            periodos.add(bimestre + ": " + mostrarNota(valor));
-                        } else {
-                            periodos.add(bimestre + (valores.isEmpty() ? ": Pendiente" : ": Por revisar"));
-                        }
-                    }
-                    contenido.add(String.join("   |   ", periodos));
-                    String promedio = "Pendiente";
-                    if (consolidadas.size() == 4) {
-                        var total = consolidadas.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
-                        promedio = mostrarNota(total.divide(BigDecimal.valueOf(4), 2, RoundingMode.HALF_UP));
-                    }
-                    contenido.add("Promedio anual: " + promedio);
-                });
+    private List<BoletaPdf.Area> prepararAreas(Long alumno, Long aula, Long anio, Publicacion p,
+                                               List<CalificacionResponse> notasAlumno) {
+        var matriculasDelAnio = Set.copyOf(jdbc.queryForList("""
+                SELECT m.id FROM matriculas m JOIN aulas a ON a.id=m.aula_id
+                WHERE m.alumno_id=? AND a.anio_lectivo_id=?
+                """, Long.class, alumno, anio));
+        var publicadas = Set.copyOf(jdbc.query("""
+                SELECT b.matricula_id,b.bimestre FROM boletas_bimestrales b
+                JOIN matriculas m ON m.id=b.matricula_id JOIN aulas a ON a.id=m.aula_id
+                WHERE m.alumno_id=? AND a.anio_lectivo_id=?
+                """, (rs, fila) -> new PeriodoMatricula(rs.getLong(1), rs.getInt(2)), alumno, anio));
+        var pendientes = Set.copyOf(jdbc.query("""
+                SELECT DISTINCT e.matricula_id,e.curso_id,e.bimestre FROM notas_evaluacion e
+                JOIN matriculas m ON m.id=e.matricula_id JOIN aulas a ON a.id=m.aula_id
+                WHERE m.alumno_id=? AND a.anio_lectivo_id=? AND NOT EXISTS (
+                    SELECT 1 FROM calificaciones c JOIN calificaciones_calculadas g ON g.calificacion_id=c.id
+                    WHERE c.matricula_id=e.matricula_id AND c.curso_id=e.curso_id AND c.periodo=e.bimestre
+                )
+                """, (rs, fila) -> new NotaPendiente(rs.getLong(1), rs.getLong(2), rs.getInt(3)), alumno, anio));
+        var seleccionadas = notasAlumno.stream()
+                .filter(n -> matriculasDelAnio.contains(n.matriculaId()))
+                .filter(n -> p.bimestre() == 4 ||
+                        (n.periodo().equals(p.bimestre()) && n.matriculaId().equals(p.matriculaId())) ||
+                        (n.periodo() < p.bimestre() && publicadas.contains(new PeriodoMatricula(n.matriculaId(), n.periodo()))))
+                .filter(n -> !pendientes.contains(new NotaPendiente(n.matriculaId(), n.cursoId(), n.periodo())))
+                .collect(Collectors.groupingBy(CalificacionResponse::cursoId));
+        var criterios = jdbc.query("""
+                SELECT e.matricula_id,e.curso_id,e.bimestre,e.tipo,AVG(e.nota) FROM notas_evaluacion e
+                JOIN matriculas m ON m.id=e.matricula_id JOIN aulas a ON a.id=m.aula_id
+                WHERE m.alumno_id=? AND a.anio_lectivo_id=? AND e.nota IS NOT NULL
+                GROUP BY e.matricula_id,e.curso_id,e.bimestre,e.tipo
+                """, (rs, fila) -> new Criterio(rs.getLong(1), rs.getLong(2), rs.getInt(3),
+                        rs.getString(4), rs.getBigDecimal(5)), alumno, anio)
+                .stream().collect(Collectors.groupingBy(Criterio::curso));
+        Map<Long, String> nombres = new HashMap<>();
+        jdbc.query("""
+                SELECT DISTINCT c.id,c.nombre FROM asignaciones_docentes d JOIN cursos c ON c.id=d.curso_id
+                WHERE d.aula_id=?
+                """, rs -> { nombres.put(rs.getLong(1), rs.getString(2)); }, aula);
+        seleccionadas.forEach((id, notasCurso) -> nombres.putIfAbsent(id, notasCurso.get(0).curso()));
+
+        return nombres.entrySet().stream()
+                .sorted(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER))
+                .map(curso -> crearArea(curso.getValue(), seleccionadas.getOrDefault(curso.getKey(), List.of()),
+                        criterios.getOrDefault(curso.getKey(), List.of()), p.bimestre() == 4))
+                .toList();
+    }
+
+    private BoletaPdf.Area crearArea(String curso, List<CalificacionResponse> notas, List<Criterio> criterios,
+                                    boolean cierreAnual) {
+        List<BoletaPdf.Fila> filas = new ArrayList<>();
+        List<String> finales = new ArrayList<>();
+        List<BigDecimal> notasAnuales = new ArrayList<>();
+        var porBimestre = notas.stream().collect(Collectors.groupingBy(CalificacionResponse::periodo));
+        for (var criterio : CRITERIOS) {
+            List<String> notasCriterio = new ArrayList<>();
+            for (int bimestre = 1; bimestre <= 4; bimestre++) {
+                var periodo = porBimestre.getOrDefault(bimestre, List.of());
+                var valores = criterios.stream().filter(c -> c.tipo().equals(criterio.codigo())
+                        && periodo.stream().anyMatch(n -> n.matriculaId() == c.matricula() && n.periodo() == c.bimestre()))
+                        .map(c -> c.promedio().stripTrailingZeros()).distinct().toList();
+                notasCriterio.add(valorCelda(valores));
+            }
+            filas.add(new BoletaPdf.Fila(criterio.etiqueta(), notasCriterio, false));
+        }
+        for (int bimestre = 1; bimestre <= 4; bimestre++) {
+            var valores = porBimestre.getOrDefault(bimestre, List.of()).stream()
+                    .map(n -> n.nota().stripTrailingZeros()).distinct().toList();
+            finales.add(valorCelda(valores));
+            if (valores.size() == 1) notasAnuales.add(valores.get(0));
+        }
+        filas.add(new BoletaPdf.Fila("Nota final del área", finales, true));
+        String anual = cierreAnual ? "Pendiente" : "-";
+        if (cierreAnual && notasAnuales.size() == 4) {
+            var suma = notasAnuales.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+            anual = mostrarNota(suma.divide(BigDecimal.valueOf(4), 2, RoundingMode.HALF_UP));
+        }
+        return new BoletaPdf.Area(curso, filas, anual);
+    }
+
+    private String valorCelda(List<BigDecimal> valores) {
+        if (valores.isEmpty()) return "-";
+        return valores.size() == 1 ? mostrarNota(valores.get(0)) : "Revisar";
+    }
+
+    private String estadoAsistencia(EstadoAsistencia estado) {
+        return switch (estado) {
+            case ASISTIO -> "Asistió";
+            case TARDANZA -> "Tardanza";
+            case FALTA -> "Falta";
+            case JUSTIFICADA -> "Justificada";
+        };
     }
 
     private String mostrarNota(BigDecimal nota) {
