@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import pe.edu.colegio.intranet.matricula.dto.MatriculaDtos.MatriculaRequest;
@@ -29,6 +30,13 @@ public class MatriculaController {
     public List<MatriculaResponse> listar(@RequestParam(required = false) Integer anio,
                                           @RequestParam(required = false) Integer grado) {
         return matriculaService.listar(anio, grado);
+    }
+
+    /** Matrículas de los hijos del apoderado autenticado: GET /api/v1/matriculas/mis-matriculas */
+    @GetMapping("/mis-matriculas")
+    @PreAuthorize(Acceso.APODERADO)
+    public List<MatriculaResponse> misMatriculas(Authentication auth) {
+        return matriculaService.misMatriculas(auth.getName());
     }
 
     @PostMapping

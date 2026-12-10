@@ -30,4 +30,14 @@ public interface MatriculaRepository extends JpaRepository<Matricula, Long> {
             order by m.aula.grado.nivel, m.aula.seccion, m.alumno.apellidos, m.alumno.nombres
             """)
     List<Matricula> filtrar(@Param("anio") Integer anio, @Param("grado") Integer grado);
+
+    @Query("""
+            select m from Matricula m
+            join m.alumno.apoderados v
+            join v.apoderado ap
+            join ap.usuario u
+            where u.correo = :correo
+            order by m.aula.anioLectivo.anio desc, m.alumno.apellidos, m.alumno.nombres
+            """)
+    List<Matricula> findByApoderadoCorreo(@Param("correo") String correo);
 }

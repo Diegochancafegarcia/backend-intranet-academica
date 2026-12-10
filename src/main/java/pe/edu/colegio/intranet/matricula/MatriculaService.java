@@ -36,6 +36,14 @@ public class MatriculaService {
         return matriculaRepository.filtrar(anio, grado).stream().map(this::toResponse).toList();
     }
 
+    /** Matrículas de los hijos/representados del apoderado autenticado. */
+    public List<MatriculaResponse> misMatriculas(String correoApoderado) {
+        return matriculaRepository.findByApoderadoCorreo(correoApoderado).stream()
+                .filter(m -> m.getEstado() == EstadoMatricula.ACTIVA)
+                .map(this::toResponse)
+                .toList();
+    }
+
     /** Reglas: alumno ACTIVO, una sola matrícula activa por año lectivo y aula con cupo disponible. */
     @Transactional
     public MatriculaResponse matricular(MatriculaRequest r) {

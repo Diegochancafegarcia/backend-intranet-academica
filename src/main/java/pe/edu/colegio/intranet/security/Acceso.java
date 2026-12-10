@@ -13,4 +13,5 @@ public final class Acceso {
     public static final String PERSONAL = "hasAnyRole('ADMIN','DIRECTOR','DOCENTE')";
     public static final String TODOS = "hasAnyRole('ADMIN','DIRECTOR','DOCENTE','APODERADO')";
     public static final String APODERADO = "hasRole('APODERADO')";
+    public static final String ADMIN_APODERADO = "hasAnyRole('ADMIN','APODERADO')";
 }
